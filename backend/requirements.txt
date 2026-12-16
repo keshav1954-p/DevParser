@@ -1,0 +1,7 @@
+fastapi>=0.115,<1
+pydantic>=2,<3
+uvicorn>=0.34,<1
+ruff==0.17.7
+radon==6.0.1
+bandit==1.9.4
+httpx>=0.28,<1

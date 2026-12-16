@@ -1,0 +1,30 @@
+﻿:root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; color: #e6edef; background: #111617; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header, .tab, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+header { padding: 18px 5vw; border-bottom: 1px solid #354043; }
+header strong { color: #91e2c1; font-size: 1.25rem; }
+header span, .tab span { color: #abbab8; font-size: .85rem; }
+main { max-width: 1250px; margin: 0 auto; padding: 20px 5vw; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.5rem); letter-spacing: -.04em; }
+section { overflow: hidden; border: 1px solid #405050; border-radius: 8px; }
+.tab { background: #232c2d; padding: 12px 18px; font-family: monospace; }
+.editor { height: clamp(280px, 57vh, 680px); }
+footer { margin-top: 14px; color: #bfcdc9; font-size: .875rem; }
+button { background: #223732; color: #b8f5d9; border: 1px solid #44645a; padding: 8px 12px; border-radius: 5px; cursor: pointer; }
+button:disabled { opacity: .6; }
+.report { margin-top: 12px; padding: 12px 18px; } .report h2 { margin: 0 0 8px; font-size: 1rem; } .report p { margin-bottom: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+.actions select { font: inherit; padding: 6px; border-radius: 5px; }
+.analysis button { display: block; text-align: left; margin: 6px 0; overflow-wrap: anywhere; }
+.analysis summary { cursor: pointer; }
+.analysis details { max-height: 250px; overflow: auto; }
+.analysis h3 { font-size: 1rem; margin-bottom: 6px; }
+.intelligence { border-left: 3px solid #ada4ed; overflow-wrap: anywhere; padding-bottom: 16px; }
+.refactor fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.refactor label { display: block; margin-bottom: 8px; }
+.refactor article { border-top: 1px solid #405050; padding: 12px 0; overflow-wrap: anywhere; }
+.refactor table { width: 100%; text-align: left; font-size: .9rem; }
+.refactor td { border-top: 1px solid #354043; padding: 6px 0; }
+.refactor input { max-width: 100%; padding: 8px; }
+.refactor [role=status] { margin: 12px 0; }
