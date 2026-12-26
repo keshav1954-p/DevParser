@@ -1,0 +1,11 @@
+*
+.pytest_cache/
+node_modules/
+!app/
+!app/*.py
+!app/*.cjs
+!requirements.txt
+!package.json
+!package-lock.json
+app/__pycache__/
+**/.env*

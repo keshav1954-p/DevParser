@@ -116,8 +116,17 @@ def masked(code):
 
 def context(request, report):
     code = request.code.replace("\r\n", "\n").replace("\r", "\n")
-    lines = masked(code) if request.provider == "gemini" else code.split("\n")
+    lines = (
+        (report.structure.masked or masked(code))
+        if request.provider == "gemini"
+        else code.split("\n")
+    )
     evidence = report.model_dump(exclude_none=True)
+    if report.language != "python" and request.provider == "gemini":
+        for node in evidence["structure"]["nodes"]:
+            for key in list(node):
+                if key not in {"kind", "line", "end_line", "depth", "method"}:
+                    del node[key]
     for finding in evidence["findings"]:
         finding.pop("suggested_fix", None)
         finding.pop("description", None)
@@ -141,22 +150,29 @@ def context(request, report):
     return encoded, len(lines)
 
 
-def explain(request: Request):
+def explain(request: Request, scan=None):
     if request.provider == "gemini" and not request.cloud_consent:
         raise providers.ProviderError(422, "Explicit cloud consent required.")
     if not providers.configured()[request.provider]:
         raise providers.ProviderError(503, f"{request.provider} is not configured.")
-    report = analysis.analyze(analysis.Request(code=request.code))
+    report = (
+        scan(request.code)
+        if scan
+        else analysis.analyze(analysis.Request(code=request.code))
+    )
     if not report.structure:
         raise providers.ProviderError(503, "Static parser unavailable.")
     if report.structure.syntax_error:
-        raise providers.ProviderError(422, "Correct Python syntax before AI review.")
+        raise providers.ProviderError(
+            422, f"Correct {request.language} syntax before AI review."
+        )
     schema = Review if request.task == "review" else Explanation
     try:
         prompt, count = context(request, report)
         raw = providers.generate(
             request.provider,
-            INSTRUCTIONS + (REVIEW if schema is Review else ""),
+            INSTRUCTIONS.replace("Python", request.language)
+            + (REVIEW if schema is Review else ""),
             prompt,
             schema.model_json_schema(),
         )
@@ -166,7 +182,14 @@ def explain(request: Request):
         functions = {
             (n.name, n.line)
             for n in report.structure.nodes
-            if n.kind in ("FunctionDef", "AsyncFunctionDef")
+            if n.kind
+            in (
+                "FunctionDef",
+                "AsyncFunctionDef",
+                "method_declaration",
+                "constructor_declaration",
+                "compact_constructor_declaration",
+            )
         }
         if {(f.name, f.line) for f in result.functions} != functions:
             raise ValueError

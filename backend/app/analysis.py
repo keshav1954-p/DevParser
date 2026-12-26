@@ -8,7 +8,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Analysis = Literal["bugs", "complexity", "security"]
 TOOLS = {"bugs": "ruff", "complexity": "radon", "security": "bandit"}
 LIMIT = BoundedSemaphore(3)
 PYTHON = [sys.executable, "-I", "-X", "utf8"]
@@ -17,7 +16,7 @@ WORKER = str(Path(__file__).with_name("worker.py").resolve())
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    language: Literal["python"] = "python"
+    language: str = Field(default="python", min_length=1, max_length=32)
     code: str = Field(min_length=1, max_length=32000)
 
     @field_validator("code")
@@ -29,13 +28,21 @@ class Source(BaseModel):
 
 
 class Request(Source):
-    analysis_types: list[Analysis] = Field(
-        default_factory=lambda: list(TOOLS), min_length=1, max_length=3
+    analysis_types: list[str] = Field(
+        default_factory=lambda: list(TOOLS), min_length=1, max_length=16
     )
 
 
 class Node(BaseModel):
     kind: str
+    parent: str | None = None
+    column: int | None = None
+    end_column: int | None = None
+    type: str | None = None
+    type_parameters: str | None = None
+    superclass: str | None = None
+    interfaces: str | None = None
+    modifiers: list[str] | None = None
     line: int
     end_line: int
     depth: int
@@ -51,6 +58,7 @@ class SyntaxIssue(BaseModel):
 
 
 class Structure(BaseModel):
+    masked: list[str] | None = Field(default=None, exclude=True)
     signatures: dict[str, str] = Field(default_factory=dict, exclude=True)
     nodes: list[Node]
     syntax_error: SyntaxIssue | None
@@ -90,6 +98,8 @@ class Finding(BaseModel):
 
 
 class Report(BaseModel):
+    language: str = "python"
+    language_metrics: dict[str, int | float | str] | None = None
     structure: Structure | None = None
     statuses: dict[str, Literal["passed", "failed", "timeout", "skipped", "invalid"]]
     findings: list[Finding] = []
@@ -134,10 +144,11 @@ def run_tool(tool, code):
     return json.loads(result.stdout)
 
 
-def normalize(tool, output):
+def normalize(tool, output, code):
     if tool == "bandit" and output["errors"]:
         raise ValueError("Incomplete scan")
     rows = output if tool == "ruff" else output["results"]
+    lines_by_number = code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if not isinstance(rows, list):
         raise TypeError("Invalid output")
     for index, row in enumerate(rows):
@@ -177,11 +188,23 @@ def normalize(tool, output):
                 confidence=row["issue_confidence"],
                 start_line=row["line_number"],
                 end_line=lines[-1] if lines else None,
-                column=column + 1 if column is not None and column >= 0 else None,
+                column=byte_column(lines_by_number, row["line_number"], column),
             )
 
 
+def byte_column(lines, line, offset):
+    # Bandit uses AST UTF-8 byte offsets; Ruff uses one-based character positions.
+    if offset is None or offset < 0 or not 1 <= line <= len(lines):
+        return None
+    raw = lines[line - 1].encode("utf-8")
+    if offset > len(raw):
+        return None
+    return len(raw[:offset].decode("utf-8")) + 1
+
+
 def analyze(payload: Source) -> Report:
+    if payload.language != "python":
+        raise ValueError("Expected Python source")
     selected = payload.analysis_types if isinstance(payload, Request) else []
     report = Report(
         statuses={"ast": "skipped", **{TOOLS[k]: "skipped" for k in selected}}
@@ -198,7 +221,7 @@ def analyze(payload: Source) -> Report:
                 elif tool == "radon":
                     report.metrics = Metrics.model_validate(output)
                 else:
-                    report.findings.extend(list(normalize(tool, output)))
+                    report.findings.extend(list(normalize(tool, output, payload.code)))
                 report.statuses[tool] = "passed"
             except subprocess.TimeoutExpired:
                 report.statuses[tool] = "timeout"

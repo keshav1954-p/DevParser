@@ -1,0 +1,42 @@
+name: DevParser checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.5.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: |
+          curl -fsSL --retry 3 https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.17.0/pmd-dist-7.17.0-bin.zip -o /tmp/pmd.zip
+          echo "440f6855769c1a651cebd735133cba188df077881af31bd923766b869482bebd  /tmp/pmd.zip" | sha256sum -c -
+          unzip -q /tmp/pmd.zip -d /tmp
+          echo PMD_HOME=/tmp/pmd-bin-7.17.0 >> "$GITHUB_ENV"
+      - run: pip install -r backend/requirements-dev.txt
+      - run: npm ci --prefix backend --ignore-scripts
+      - run: ruff check backend
+      - run: python -m pytest -q
+        working-directory: backend
+      - run: npm ci --prefix frontend --ignore-scripts
+      - run: node frontend/database.test.mjs
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend run build
+      - run: docker build -t devparser-check backend
+      - name: Exercise packaged analyzers without network access
+        run: |
+          docker run --rm -i --network none --read-only --cap-drop ALL \
+            --memory 1g --pids-limit 128 --tmpfs /tmp:rw,nosuid,size=64m \
+            devparser-check python - < backend/tests/container_smoke.py

@@ -1,0 +1,87 @@
+[
+  [
+    "python",
+    "def double(n):\n    return n * 2",
+    "clean",
+    0
+  ],
+  [
+    "python",
+    "def avg(xs):\n    return sum(xs)/len(xs)",
+    "division",
+    2
+  ],
+  [
+    "python",
+    "import os\nprint(1)",
+    "unused",
+    1
+  ],
+  [
+    "python",
+    "def broken(:",
+    "syntax",
+    1
+  ],
+  [
+    "java",
+    "class A { int twice(int n){ return 2*n; } }",
+    "clean",
+    0
+  ],
+  [
+    "java",
+    "class B { void f(){ int result = 3; } }",
+    "unused",
+    1
+  ],
+  [
+    "javascript",
+    "const x = 1;",
+    "unused",
+    1
+  ],
+  [
+    "typescript",
+    "const count: number = 'x';\nconsole.log(count);",
+    "type",
+    1
+  ],
+  [
+    "python",
+    "password = 'demo-only-fixture-345'",
+    "credential",
+    1
+  ],
+  [
+    "python",
+    "def flag(x):\n    if x:\n        return True\n    else:\n        return False",
+    "verbose",
+    2
+  ],
+  [
+    "python",
+    "def classify(x): return 'a' if x>5 else 'b' if x>2 else 'c'",
+    "compact",
+    1
+  ],
+  [
+    "python",
+    "def f(a,b,c,d):\n    if a:\n        if b:\n            if c:\n                if d: return 1\n    return 0",
+    "nesting",
+    5
+  ],
+  [
+    "python",
+    "from helpers import first\nprint(first([]))",
+    "index",
+    2,
+    "def first(xs):\n    return xs[0]"
+  ],
+  [
+    "python",
+    "def inc(x):\n    return x+1",
+    "clean",
+    0
+  ]
+]

@@ -24,7 +24,14 @@ def configured():
     }
 
 
-def generate(provider: Provider, instructions: str, context: str, schema: dict) -> str:
+def generate(
+    provider: Provider,
+    instructions: str,
+    context: str,
+    schema: dict,
+    *,
+    evaluation: bool = False,
+) -> str:
     if not configured()[provider]:
         raise ProviderError(503, f"{provider} is not configured.")
     headers = {}
@@ -54,6 +61,11 @@ def generate(provider: Provider, instructions: str, context: str, schema: dict) 
                 {"role": "user", "content": context},
             ],
         }
+        if evaluation:
+            body.update(
+                think=False,
+                options={"temperature": 0, "num_predict": 720, "num_ctx": 4096},
+            )
     try:
         timeout = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
         if not 0 < timeout <= 180:
@@ -71,6 +83,23 @@ def generate(provider: Provider, instructions: str, context: str, schema: dict) 
                     raise ValueError
                 raw.extend(chunk)
         result = json.loads(raw)
+        from .operations import tokens
+
+        counts = tokens.get()
+        if counts is not None:
+            usage = result.get("usageMetadata") or {}
+            for name, value in (
+                (
+                    "input_tokens",
+                    usage.get("promptTokenCount", result.get("prompt_eval_count")),
+                ),
+                (
+                    "output_tokens",
+                    usage.get("candidatesTokenCount", result.get("eval_count")),
+                ),
+            ):
+                if isinstance(value, int) and value >= 0:
+                    counts[name] = value
         if provider == "gemini":
             candidate = result["candidates"][0]
             if candidate["finishReason"] != "STOP":

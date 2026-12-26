@@ -21,6 +21,7 @@ KINDS = (
     ast.IfExp,
     ast.Match,
     ast.Return,
+    ast.Call,
 )
 
 
@@ -49,6 +50,11 @@ def structure(code):
             )
         elif isinstance(node, ast.ClassDef):
             item["name"] = node.name
+            item["superclass"] = (
+                ", ".join(b.id for b in node.bases if isinstance(b, ast.Name)) or None
+            )
+        elif isinstance(node, ast.Call):
+            item["name"] = getattr(node.func, "id", getattr(node.func, "attr", None))
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             item["names"] = [alias.name for alias in node.names]
             if isinstance(node, ast.ImportFrom):
@@ -64,6 +70,7 @@ def structure(code):
                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
             ]
         if isinstance(node, FUNCTIONS + KINDS):
+            item["parent"] = getattr(scope, "name", None)
             item.update(line=node.lineno, end_line=node.end_lineno)
             nodes.append(item)
         if isinstance(node, FUNCTIONS + (ast.ClassDef,)):

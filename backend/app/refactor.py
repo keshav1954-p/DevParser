@@ -163,11 +163,13 @@ def safe_changes(request):
 
 def measurements(report):
     values = report.metrics.model_dump(exclude={"functions"}) if report.metrics else {}
+    if report.language_metrics:
+        values.update(report.language_metrics)
     if report.structure and not report.structure.syntax_error:
         values["max_depth"] = max(
             (node.depth for node in report.structure.nodes), default=0
         )
-    for tool in ("ruff", "bandit"):
+    for tool in set(report.statuses) - {"ast", "radon", "tree-sitter-java"}:
         if report.statuses[tool] == "passed":
             values[tool] = sum(f.source == tool for f in report.findings)
     return values
@@ -180,18 +182,18 @@ def scan(code):
     )
 
 
-def validate(code, candidate, before=None):
+def validate(code, candidate, before=None, *, scan=scan, parser="ast"):
     before = before or scan(code)
-    after = scan(candidate)
+    after = before if candidate == code else scan(candidate)
     stages = {"original": before.statuses, "candidate": after.statuses}
     result = Validation(
         status="partial validation",
-        syntax=after.statuses["ast"],
+        syntax=after.statuses[parser],
         stages=stages,
         before=measurements(before),
         after=measurements(after),
     )
-    if after.statuses["ast"] == "invalid":
+    if after.statuses[parser] == "invalid":
         result.status = "syntax failed"
         result.location = after.structure.syntax_error
         return result
@@ -201,7 +203,7 @@ def validate(code, candidate, before=None):
     for name, signature in before.structure.signatures.items():
         if signature != after.structure.signatures.get(name):
             result.risks.append(name)
-    for tool in ("ruff", "bandit"):
+    for tool in sorted(set(before.statuses) - {parser, "radon"}):
         if any(stage[tool] != "passed" for stage in stages.values()):
             continue
 
@@ -225,7 +227,7 @@ def validate(code, candidate, before=None):
     return result
 
 
-def propose(request: Apply, before=None, warnings=None):
+def propose(request: Apply, before=None, warnings=None, *, validate=validate):
     candidate = reconstruct(request)
     diff = "\n".join(
         difflib.unified_diff(
@@ -257,11 +259,14 @@ def suggest(request, report, plan):
     if cloud and not request.cloud_consent:
         raise providers.ProviderError(422, "Gemini requires cloud consent.")
     evidence, _ = ai.context(
-        ai.Request(code=request.code, provider=request.provider), report
+        ai.Request(
+            language=request.language, code=request.code, provider=request.provider
+        ),
+        report,
     )
     context = json.loads(evidence)
     if any(
-        not re.fullmatch(r"(ruff|bandit|ai)-[0-9]{1,6}", key)
+        not re.fullmatch(r"(ruff|bandit|ai|pmd|duplicate)-[0-9]{1,6}", key)
         for key in request.selected or []
     ):
         raise ValueError("Invalid selection.")
@@ -298,13 +303,16 @@ def suggest(request, report, plan):
         + request.provider
     )
     raw = providers.generate(
-        request.provider, prompt, json.dumps(context), Suggestions.model_json_schema()
+        request.provider,
+        prompt.replace("Python", report.language),
+        json.dumps(context),
+        Suggestions.model_json_schema(),
     )
     if not isinstance(raw, str) or len(raw.encode()) > 48000:
         raise ValueError("Invalid response size.")
     changes = Suggestions.model_validate_json(raw).changes
     lines = request.code.splitlines(keepends=True)
-    masked = ai.masked(request.code) if cloud else []
+    masked = (report.structure.masked or ai.masked(request.code)) if cloud else []
     findings = {f.id: f.start_line for f in report.findings}
     findings.update({f"ai-{i}": b.line for i, b in enumerate(request.ai_findings)})
     for c in changes:
@@ -329,7 +337,7 @@ def suggest(request, report, plan):
     return changes
 
 
-def plan(request: PlanRequest):
+def plan(request: PlanRequest, *, scan=scan, propose=propose):
     if request.mode == "conservative" and not request.selected:
         raise ValueError("Select findings before conservative refactoring.")
     report = scan(request.code)
@@ -337,7 +345,12 @@ def plan(request: PlanRequest):
         raise ValueError("A successful parse is required.")
     changes = []
     warnings = []
-    if report.statuses["ruff"] == "passed":
+    if request.language != "python":
+        if not request.provider:
+            warnings.append(
+                "Select an AI provider for Java patches. PMD does not apply fixes."
+            )
+    elif report.statuses["ruff"] == "passed":
         try:
             changes = safe_changes(request)
         except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -347,6 +360,7 @@ def plan(request: PlanRequest):
 
     def selection(items):
         return Apply(
+            language=request.language,
             code=request.code,
             revision=revision(request.code),
             changes=items,

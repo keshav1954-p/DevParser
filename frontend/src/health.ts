@@ -2,7 +2,7 @@
 
 export async function checkHealth(signal: AbortSignal) {
   try {
-    const { data, status } = await axios.get('/api/v1/health', {
+    const { data, status } = await axios.get((import.meta.env.VITE_API_URL || '/api') + '/v1/health', {
       signal, timeout: 5000, validateStatus: () => true
     });
     const healthy = status === 200 && data?.success === true &&
